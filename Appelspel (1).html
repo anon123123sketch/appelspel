@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Appelspel</title>
+<style>
+:root{--bg:#fff8e7;--fg:#1a1a1a;--card:#ffffff;--green:#1b7a2f;--blue:#0b4fa8;--red:#b3261e;--line:#1a1a1a;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#14181f;--fg:#ffffff;--card:#222a36;--green:#4ade80;--blue:#7ab8ff;--red:#ff8a80;--line:#ffffff}}
+*{box-sizing:border-box}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--fg);font-family:Verdana,Arial,sans-serif;font-size:28px;text-align:center}
+main{max-width:900px;margin:0 auto;padding:16px}
+h1{font-size:48px;margin:12px 0}
+button{font:inherit;font-weight:bold;font-size:34px;padding:22px 30px;margin:12px;border:5px solid var(--line);border-radius:20px;background:var(--card);color:var(--fg);cursor:pointer;min-width:260px}
+button:focus-visible{outline:8px solid var(--blue)}
+button.big{display:block;width:100%;margin:18px 0;padding:36px 20px;font-size:42px}
+.go{background:var(--green);color:#fff}
+.hidden{display:none!important}
+.bar{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap}
+.score{font-size:64px;font-weight:bold}
+.score small{font-size:28px;font-weight:normal;display:block}
+#field{position:relative;height:60vh;min-height:380px;border:6px solid var(--line);border-radius:20px;background:linear-gradient(#bfe6ff,#e8f7ff);overflow:hidden;margin-top:8px}
+.lane{position:absolute;top:0;bottom:0;width:33.333%;border-right:3px dashed rgba(0,0,0,.3)}
+.lane:nth-child(1){left:0}.lane:nth-child(2){left:33.333%}.lane:nth-child(3){left:66.666%;border:0}
+.lane span{position:absolute;top:8px;left:0;right:0;font-size:30px;color:#1a1a1a;font-weight:bold}
+.item{position:absolute;width:33.333%;text-align:center;line-height:1;user-select:none}
+#apple{font-size:clamp(70px,14vw,120px);top:0}
+#basket{font-size:clamp(90px,18vw,150px);bottom:0;transition:left .15s}
+#msg{min-height:50px;font-size:40px;font-weight:bold;margin:10px 0}
+.ok{color:var(--green)}.no{color:var(--red)}
+#overlay{position:absolute;inset:0;background:rgba(255,248,231,.92);display:flex;flex-direction:column;justify-content:center;align-items:center;color:#1a1a1a;padding:10px}
+#status{font-size:30px;margin:8px 0;font-weight:bold}
+p.hint{font-size:28px;margin:10px 0}
+</style>
+</head>
+<body>
+<main>
+<section id="menu">
+  <h1>🍎 Appelspel 🧺</h1>
+  <p>Vang de appels in de mand. Kies hoe u wilt spelen:</p>
+  <button class="big" id="m-key">⌨️ Spelen met het toetsenbord</button>
+  <button class="big" id="m-ard">🔘 Spelen met Arduino-knoppen</button>
+</section>
+
+<section id="game" class="hidden">
+  <div class="bar">
+    <div class="score"><small>Gevangen</small><span id="score">0</span></div>
+    <div class="score"><small>Gemist</small><span id="missed">0</span></div>
+    <button id="back">⬅ Terug</button>
+  </div>
+  <div id="field">
+    <div class="lane"><span>LINKS</span></div><div class="lane"><span>MIDDEN</span></div><div class="lane"><span>RECHTS</span></div>
+    <div class="item" id="apple">🍎</div>
+    <div class="item" id="basket">🧺</div>
+    <div id="overlay">
+      <p class="hint" id="how"></p>
+      <div id="status" class="hidden"></div>
+      <button id="connect" class="hidden">🔌 Verbind Arduino</button>
+      <button id="start" class="go">▶ Start</button>
+    </div>
+  </div>
+  <div id="msg"></div>
+</section>
+</main>
+
+<script>
+(function(){
+  var mode=null,lane=1,score=0,missed=0,running=false,apple=null,last=0,port=null;
+  var FALL=4500; // milliseconden om te vallen
+  var $=function(i){return document.getElementById(i)};
+  var field=$('field'),appleEl=$('apple'),basket=$('basket');
+
+  function setLane(n){
+    lane=Math.max(0,Math.min(2,n));
+    basket.style.left=(lane*33.333)+'%';
+  }
+  function say(t,c){var m=$('msg');m.textContent=t;m.className=c||'';}
+  function newApple(){
+    apple={lane:Math.floor(Math.random()*3),y:0};
+    appleEl.style.left=(apple.lane*33.333)+'%';
+    appleEl.classList.remove('hidden');
+  }
+  function loop(t){
+    if(!running)return;
+    var dt=t-last;last=t;
+    if(apple){
+      apple.y+=dt/FALL;
+      var range=field.clientHeight-basket.offsetHeight-appleEl.offsetHeight*0.2;
+      appleEl.style.top=(Math.min(apple.y,1)*range)+'px';
+      if(apple.y>=1){
+        if(apple.lane===lane){score++;$('score').textContent=score;say('Gevangen! 👍','ok');}
+        else{missed++;$('missed').textContent=missed;say('Gemist, probeer opnieuw','no');}
+        apple=null;
+        setTimeout(function(){if(running)newApple();},700);
+        appleEl.classList.add('hidden');
+      }
+    }
+    requestAnimationFrame(loop);
+  }
+  function start(){
+    score=0;missed=0;$('score').textContent=0;$('missed').textContent=0;say('');
+    setLane(1);$('overlay').classList.add('hidden');
+    running=true;apple=null;newApple();last=performance.now();requestAnimationFrame(loop);
+  }
+  function stop(){running=false;apple=null;appleEl.classList.add('hidden');}
+
+  function show(m){
+    mode=m;stop();
+    $('menu').classList.add('hidden');$('game').classList.remove('hidden');
+    $('overlay').classList.remove('hidden');
+    appleEl.classList.add('hidden');setLane(1);
+    var ard=(m==='ard');
+    $('connect').classList.toggle('hidden',!ard);
+    $('status').classList.toggle('hidden',!ard);
+    $('how').textContent=ard?'Sluit de Arduino aan met de USB-kabel en druk op "Verbind Arduino". Gebruik daarna de drie knoppen.':'Gebruik de pijltjestoetsen ⬅ en ➡ op het toetsenbord om de mand te verplaatsen.';
+    $('start').disabled=false;
+    setStatus(port?'Arduino is verbonden ✅':'Nog niet verbonden');
+  }
+  function setStatus(t){$('status').textContent=t;}
+
+  $('m-key').onclick=function(){show('key')};
+  $('m-ard').onclick=function(){show('ard')};
+  $('back').onclick=function(){stop();$('game').classList.add('hidden');$('menu').classList.remove('hidden');};
+  $('start').onclick=function(){
+    if(mode==='ard'&&!port){setStatus('Verbind eerst de Arduino ⬆');return;}
+    start();
+  };
+
+  document.addEventListener('keydown',function(e){
+    if(mode!=='key'||!running)return;
+    if(e.key==='ArrowLeft'){setLane(lane-1);e.preventDefault();}
+    if(e.key==='ArrowRight'){setLane(lane+1);e.preventDefault();}
+  });
+
+  // Arduino via Web Serial: stuurt regels "L", "M" of "R"
+  function handle(line){
+    line=line.trim().toUpperCase();
+    if(!running)return;
+    if(line==='L'||line==='1')setLane(0);
+    else if(line==='M'||line==='2')setLane(1);
+    else if(line==='R'||line==='3')setLane(2);
+  }
+  $('connect').onclick=async function(){
+    if(!('serial' in navigator)){setStatus('Deze browser werkt niet. Gebruik Chrome of Edge op een computer.');return;}
+    try{
+      port=await navigator.serial.requestPort();
+      await port.open({baudRate:9600});
+      setStatus('Arduino is verbonden ✅');
+      var dec=new TextDecoderStream();
+      port.readable.pipeTo(dec.writable);
+      var reader=dec.readable.getReader(),buf='';
+      (async function(){
+        try{
+          while(true){
+            var r=await reader.read();if(r.done)break;
+            buf+=r.value;var parts=buf.split('\n');buf=parts.pop();
+            parts.forEach(handle);
+          }
+        }catch(e){}
+        port=null;setStatus('Verbinding verbroken. Druk opnieuw op "Verbind Arduino".');
+      })();
+    }catch(e){port=null;setStatus('Verbinden is niet gelukt. Probeer opnieuw.');}
+  };
+})();
+</script>
+</body>
+</html>
